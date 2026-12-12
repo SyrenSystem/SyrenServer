@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using MQTTnet;
 using Syren.Server.Handlers;
 using Syren.Server.Models;
+using Syren.Server.Models.SnapCast;
 using Syren.Server.Services;
 using Xunit;
 
@@ -1258,6 +1259,78 @@ public sealed class ProfilePlaybackTests
         Assert.True(Accepted(Event("play", 2)));
         Assert.True(Spotify().Claimed);
         Assert.Equal(2, Spotify().ClaimSequence);
+    }
+
+    [Fact]
+    public async Task DelayedReceiverReportsKeepOnlyTheConfirmedLiveStream()
+    {
+        ProfilePlaybackCoordinator coordinator = PrepareSpotifyGains();
+        string clientId = SessionTransportBindings.ClientIdentity("client", "transport");
+        var snapcast = new RecordingSnapCastService();
+        var bindings = new SessionTransportBindings(coordinator, _store, snapcast, NullLogger<SessionTransportBindings>.Instance);
+        void Report(int sequence, bool receiving = true)
+        {
+            Assert.True(coordinator.ReceiverStatus(JsonSerializer.SerializeToElement(new
+            {
+                protocolVersion = 3, generation = _store.Current.Generation, speakerId = "speaker", physicalClientId = "client",
+                instanceId = "receiver", bootSequence = 1, sequence, ready = true,
+                inputs = new[] { new { sessionId = "session", transportId = "transport", clientId, receiving } },
+            })));
+        }
+
+        SnapServerStatus Status(string stream = "stream", bool connected = true) => new()
+        {
+            Groups = [new SnapGroupStatus
+            {
+                Id = "group", StreamId = stream,
+                Clients = [new SnapClientStatus
+                {
+                    Id = clientId, Connected = connected,
+                    Config = new SnapClientConfigStatus { Volume = new SnapClientVolumeStatus { Percent = 100 } },
+                }],
+            }],
+            Streams = [new SnapStreamStatus { Id = "stream", Status = "playing" }],
+        };
+
+        snapcast.Status = Status();
+        Report(1);
+        await bindings.ReconcileAsync(CancellationToken.None);
+        Assert.Equal("stream", bindings.Confirmed[clientId]);
+
+        // The kitchen kept receiving audio while eight seconds of status messages were delayed.
+        for (int second = 1; second <= 8; second++)
+        {
+            _clock.Advance(1);
+            Assert.True(Accepted(Event("heartbeat", 2)));
+            await bindings.ReconcileAsync(CancellationToken.None);
+            Assert.Equal("stream", bindings.Confirmed.GetValueOrDefault(clientId));
+        }
+        JsonElement receivers = JsonSerializer.SerializeToElement(coordinator.ReceiverState()).GetProperty("receivers");
+        Assert.False(receivers[0].GetProperty("online").GetBoolean());
+
+        snapcast.Status = Status("other");
+        await bindings.ReconcileAsync(CancellationToken.None);
+        Assert.Empty(bindings.Confirmed);
+        Assert.Empty(snapcast.GroupStreamChanges);
+        snapcast.Status = Status();
+        await bindings.ReconcileAsync(CancellationToken.None);
+        Assert.Empty(bindings.Confirmed);
+
+        Report(2);
+        await bindings.ReconcileAsync(CancellationToken.None);
+        Assert.Equal("stream", bindings.Confirmed[clientId]);
+        _clock.Advance(4);
+        snapcast.Status = Status(connected: false);
+        await bindings.ReconcileAsync(CancellationToken.None);
+        Assert.Empty(bindings.Confirmed);
+
+        snapcast.Status = Status();
+        Report(3);
+        await bindings.ReconcileAsync(CancellationToken.None);
+        Assert.Equal("stream", bindings.Confirmed[clientId]);
+        Report(4, receiving: false);
+        await bindings.ReconcileAsync(CancellationToken.None);
+        Assert.Empty(bindings.Confirmed);
     }
 
     [Fact]

@@ -98,12 +98,12 @@ public sealed class ProfilePlaybackCoordinator(
         }
     }
 
-    public JsonElement[] InputReports()
+    public (JsonElement Status, bool Online)[] InputReports()
     {
         lock (_sync)
         {
-            return _receivers.Values.Where(receiver => clock.GetElapsedTime(receiver.Updated) < ReceiverTimeout)
-                .Select(receiver => receiver.Status).ToArray();
+            return _receivers.Values.Select(receiver =>
+                (receiver.Status, clock.GetElapsedTime(receiver.Updated) < ReceiverTimeout)).ToArray();
         }
     }
 

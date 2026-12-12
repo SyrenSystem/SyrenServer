@@ -42,12 +42,14 @@ public sealed class SessionTransportBindings(
     {
         PersistentSystemState current = store.Current;
         var desired = new Dictionary<string, string>();
-        foreach (var report in coordinator.InputReports())
+        var awaitingReport = new HashSet<string>();
+        foreach (var (report, online) in coordinator.InputReports())
         {
             string physicalId = report.GetProperty("physicalClientId").GetString()!;
             string speakerId = report.GetProperty("speakerId").GetString()!;
             PersistentPlaybackGroup? playbackGroup = current.Groups.Find(group => group.SpeakerIds.Contains(speakerId));
-            if (!report.TryGetProperty("inputs", out var inputs) || playbackGroup == null)
+            if (!report.TryGetProperty("inputs", out var inputs) || playbackGroup == null ||
+                !current.Speakers.Any(speaker => speaker.SpeakerId == speakerId && speaker.SnapClientId == physicalId))
             {
                 continue;
             }
@@ -63,10 +65,19 @@ public sealed class SessionTransportBindings(
                     continue;
                 }
                 string clientId = ClientIdentity(physicalId, transport.Id);
-                if (clientId == input.GetProperty("clientId").GetString() && input.GetProperty("receiving").GetBoolean())
+                if (clientId != input.GetProperty("clientId").GetString() || !input.GetProperty("receiving").GetBoolean())
                 {
-                    desired[clientId] = transport.Endpoint;
+                    continue;
                 }
+                if (!online)
+                {
+                    if (Confirmed.GetValueOrDefault(clientId) != transport.Endpoint)
+                    {
+                        continue;
+                    }
+                    awaitingReport.Add(clientId);
+                }
+                desired[clientId] = transport.Endpoint;
             }
         }
         if (desired.Count == 0)
@@ -83,7 +94,17 @@ public sealed class SessionTransportBindings(
             {
                 continue;
             }
-            if (group.Clients.Any(client => desired.GetValueOrDefault(client.Id) != streamId))
+            bool matchingGroup = group.Clients.All(client => desired.GetValueOrDefault(client.Id) == streamId);
+            if (awaitingReport.Contains(clientId))
+            {
+                // A late status message may preserve a live route but never change it.
+                if (matchingGroup && group.StreamId == streamId && !group.Muted)
+                {
+                    confirmed[clientId] = streamId;
+                }
+                continue;
+            }
+            if (!matchingGroup)
             {
                 await snapcast.SetGroupClientsAsync(group.Id,
                     group.Clients.Where(client => desired.GetValueOrDefault(client.Id) == streamId).Select(client => client.Id).ToArray(), cancellationToken);
