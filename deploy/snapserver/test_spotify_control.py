@@ -281,7 +281,7 @@ class SupervisorTests(unittest.TestCase):
         self.configure()
         uris = [parameters['streamUri'] for method, parameters in self.snap.parameters if method == 'Stream.AddStream']
         self.assertEqual(3, len(uris))
-        self.assertTrue(all(uri.endswith('&sampleformat=44100:16:2&codec=flac') for uri in uris), uris)
+        self.assertTrue(all(uri.endswith('&sampleformat=44100:16:2&codec=flac&sliding=true') for uri in uris), uris)
 
     def test_receivers_keep_the_volume_slider_and_restore_the_saved_volume(self):
         self.configure()

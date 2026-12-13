@@ -140,12 +140,14 @@ class SnapControl:
     def streams(self):
         return {stream['id'] for stream in self.request('Server.GetStatus')['server']['streams']}
 
-    def ensure_stream(self, specification, fifo, streams, sample_format='44100:16:2', codec='pcm'):
+    def ensure_stream(self, specification, fifo, streams, sample_format='44100:16:2', codec='pcm', sliding=False):
         if specification.stream in streams:
             return
         if not fifo.exists():
             os.mkfifo(fifo, 0o600)
         uri = f'pipe://{fifo}?name={specification.stream}&sampleformat={sample_format}&codec={codec}'
+        if sliding:
+            uri += '&sliding=true'
         self.request('Stream.AddStream', {'streamUri': uri})
         streams.add(specification.stream)
 
@@ -255,7 +257,7 @@ class SpotifySupervisor:
         elif (cache / 'credentials.json').exists():
             credentials(cache / 'credentials.json')
         fifo = self.runtime / (specification.stream + '.fifo')
-        self.snapcast.ensure_stream(specification, fifo, streams, codec=SPOTIFY_CODEC)
+        self.snapcast.ensure_stream(specification, fifo, streams, codec=SPOTIFY_CODEC, sliding=True)
         instance = uuid.uuid4().hex
         name_file = cache / 'name.txt'
         name_file.write_text(specification.name)
@@ -324,7 +326,7 @@ class SpotifySupervisor:
                         running['specification'] = specification
                 if identity in self.processes:
                     self.snapcast.ensure_stream(specification, self.runtime / (specification.stream + '.fifo'), streams,
-                                                codec=SPOTIFY_CODEC)
+                                                codec=SPOTIFY_CODEC, sliding=True)
             except (OSError, ValueError, KeyError, RuntimeError) as error:
                 self.failed(identity, error)
         for identity, specification in wanted.items():

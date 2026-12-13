@@ -80,13 +80,19 @@ class StartProfileAudioTests(unittest.TestCase):
         self.scenario = lambda: None
         self.module.print = lambda message, flush=False: self.printed.append(message)
         for target, name, value in ((self.module, 'time', self.clock), (spotify_supervisor, 'time', self.clock),
-                                    (self.module, 'write_configuration', lambda: None),
+                                    (self.module, 'write_configuration', lambda: 2000),
                                     (self.module.subprocess, 'Popen', lambda command, **options: FakeChild(self, command, **options)),
                                     (self.module.signal, 'signal', lambda number, handler: self.handlers.__setitem__(number, handler)),
                                     (self.module.os, 'waitid', self.waitid), (self.module.os, 'waitpid', self.waitpid)):
             patcher = patch.object(target, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
+
+    def test_spotify_uses_the_configured_buffer(self):
+        self.assertEqual(self.module.spotify_buffer_ms('[stream]\nbuffer = 3500'), 3500)
+        for invalid in (0, 100, 10001):
+            with self.assertRaises(ValueError):
+                self.module.spotify_buffer_ms(f'[stream]\nbuffer = {invalid}')
 
     def waitid(self, kind, identifier, options):
         self.peeks.append((kind, identifier, options))

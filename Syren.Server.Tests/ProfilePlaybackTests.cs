@@ -1262,6 +1262,50 @@ public sealed class ProfilePlaybackTests
     }
 
     [Fact]
+    public async Task NewSpotifyInputIsConfirmedBeforeTheNextPeriodicCheck()
+    {
+        ProfilePlaybackCoordinator coordinator = PrepareSpotifyGains();
+        string clientId = SessionTransportBindings.ClientIdentity("client", "transport");
+        var snapcast = new RecordingSnapCastService
+        {
+            Status = new SnapServerStatus
+            {
+                Groups = [new SnapGroupStatus
+                {
+                    Id = "group", StreamId = "stream",
+                    Clients = [new SnapClientStatus { Id = clientId, Connected = true }],
+                }],
+                Streams = [new SnapStreamStatus { Id = "stream", Status = "playing" }],
+            },
+        };
+        void Report(int sequence, bool receiving)
+        {
+            Assert.True(coordinator.ReceiverStatus(JsonSerializer.SerializeToElement(new
+            {
+                protocolVersion = 3, generation = _store.Current.Generation, speakerId = "speaker", physicalClientId = "client",
+                instanceId = "receiver", bootSequence = 1, sequence, ready = true,
+                inputs = new[] { new { sessionId = "session", transportId = "transport", clientId, receiving } },
+            })));
+        }
+        Report(1, true);
+        using var bindings = new SessionTransportBindings(coordinator, _store, snapcast, NullLogger<SessionTransportBindings>.Instance);
+        await bindings.StartAsync(CancellationToken.None);
+        try
+        {
+            await TestServices.WaitUntilAsync(() => bindings.Confirmed.ContainsKey(clientId));
+            Report(2, false);
+            await TestServices.WaitUntilAsync(() => bindings.Confirmed.Count == 0, 250);
+            Report(3, true);
+            await TestServices.WaitUntilAsync(() => bindings.Confirmed.ContainsKey(clientId), 250);
+            Assert.Equal(2, snapcast.StatusCalls);
+        }
+        finally
+        {
+            await bindings.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
     public async Task DelayedReceiverReportsKeepOnlyTheConfirmedLiveStream()
     {
         ProfilePlaybackCoordinator coordinator = PrepareSpotifyGains();

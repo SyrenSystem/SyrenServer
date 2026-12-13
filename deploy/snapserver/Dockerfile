@@ -27,12 +27,17 @@ COPY librespot-external-volume.patch /tmp/librespot-external-volume.patch
 RUN git apply --check /tmp/librespot-external-volume.patch \
     && git apply /tmp/librespot-external-volume.patch
 
+COPY librespot-sliding.patch /tmp/
+COPY sliding.rs playback/src/audio_backend/sliding.rs
+RUN git apply --check /tmp/librespot-sliding.patch && git apply /tmp/librespot-sliding.patch
 RUN cargo test --locked --workspace \
     --no-default-features \
     --features rustls-tls-webpki-roots,with-libmdns
 RUN cargo install --path . --locked \
     --no-default-features \
     --features rustls-tls-webpki-roots,with-libmdns
+COPY sliding_probe.rs examples/sliding_probe.rs
+RUN cargo build --locked --example sliding_probe --no-default-features --features rustls-tls-webpki-roots,with-libmdns
 
 FROM docker.io/library/debian:13-slim AS snapserver-builder
 
@@ -49,6 +54,8 @@ RUN git init \
 COPY snapserver-lifecycle.patch /tmp/snapserver-lifecycle.patch
 RUN git apply --check /tmp/snapserver-lifecycle.patch \
     && git apply /tmp/snapserver-lifecycle.patch
+COPY snapserver-sliding.patch /tmp/
+RUN git apply --check /tmp/snapserver-sliding.patch && git apply /tmp/snapserver-sliding.patch
 RUN cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_CLIENT=OFF -DREVISION=syren-lifecycle \
     && cmake --build build --parallel 2
 COPY smoke_snapserver.py /tmp/smoke_snapserver.py
@@ -59,6 +66,10 @@ COPY spotify_destination_probe.py spotify_event.py spotify_sessions.py spotify_s
     test_casting_sessions.py test_casting_supervisor.py test_casting_dbus_relay.py test_start_profile_audio.py /tmp/spotify-probe/
 COPY host/ /tmp/spotify-probe/host/
 RUN python3 -m unittest discover -s /tmp/spotify-probe -p 'test_*.py' -v
+RUN apt-get update && apt-get install -y --no-install-recommends flac
+COPY --from=librespot-builder /source/librespot/target/debug/examples/sliding_probe /tmp/sliding_probe
+COPY smoke_sliding.py /tmp/
+RUN timeout 30 python3 /tmp/smoke_sliding.py --server /source/snapcast/bin/snapserver --player /tmp/sliding_probe
 
 FROM docker.io/library/debian:13-slim AS airplay-builder
 RUN apt-get update \

@@ -31,6 +31,7 @@ public sealed class ProfilePlaybackPublisher(
         catalogue.BeginGeneration();
         store.Changed += Signal;
         coordinator.Changed += Signal;
+        bindings.Changed += Signal;
         try
         {
             while (!stoppingToken.IsCancellationRequested)
@@ -76,6 +77,7 @@ public sealed class ProfilePlaybackPublisher(
         {
             store.Changed -= Signal;
             coordinator.Changed -= Signal;
+            bindings.Changed -= Signal;
             volumes.Flush();
         }
     }

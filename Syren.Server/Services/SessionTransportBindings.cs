@@ -12,6 +12,8 @@ public sealed class SessionTransportBindings(
     ILogger<SessionTransportBindings> logger) : BackgroundService
 {
     private Dictionary<string, string> _confirmed = [];
+    private readonly SemaphoreSlim _inputChanged = new(0, 1);
+    public event Action? Changed;
     public IReadOnlyDictionary<string, string> Confirmed => Volatile.Read(ref _confirmed);
 
     public static string ClientIdentity(string physicalId, string transportId) =>
@@ -23,19 +25,44 @@ public sealed class SessionTransportBindings(
         {
             return;
         }
-        while (!stoppingToken.IsCancellationRequested)
+        coordinator.ReceiverInputsChanged += Wake;
+        try
         {
-            try
+            while (!stoppingToken.IsCancellationRequested)
             {
-                await ReconcileAsync(stoppingToken);
+                try
+                {
+                    await ReconcileAsync(stoppingToken);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    Confirm([]);
+                    logger.LogWarning("Session transport binding failed: {Type}", exception.GetType().Name);
+                }
+                await _inputChanged.WaitAsync(500, stoppingToken);
             }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                Volatile.Write(ref _confirmed, []);
-                logger.LogWarning("Session transport binding failed: {Type}", exception.GetType().Name);
-            }
-            await Task.Delay(500, stoppingToken);
         }
+        finally
+        {
+            coordinator.ReceiverInputsChanged -= Wake;
+        }
+    }
+
+    private void Wake()
+    {
+        try { _inputChanged.Release(); }
+        catch (SemaphoreFullException) { }
+    }
+
+    private void Confirm(Dictionary<string, string> confirmed)
+    {
+        var previous = Confirmed;
+        if (previous.Count == confirmed.Count && confirmed.All(pair => previous.GetValueOrDefault(pair.Key) == pair.Value))
+        {
+            return;
+        }
+        Volatile.Write(ref _confirmed, confirmed);
+        Changed?.Invoke();
     }
 
     public async Task ReconcileAsync(CancellationToken cancellationToken)
@@ -82,7 +109,7 @@ public sealed class SessionTransportBindings(
         }
         if (desired.Count == 0)
         {
-            Volatile.Write(ref _confirmed, []);
+            Confirm([]);
             return;
         }
         SnapServerStatus status = await snapcast.GetStatusAsync(cancellationToken);
@@ -125,6 +152,6 @@ public sealed class SessionTransportBindings(
             }
             confirmed[clientId] = streamId;
         }
-        Volatile.Write(ref _confirmed, confirmed);
+        Confirm(confirmed);
     }
 }

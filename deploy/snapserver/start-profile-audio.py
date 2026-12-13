@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Run Snapserver with its Spotify and casting supervisors as one service."""
 
+import configparser
 import os
 from pathlib import Path
 import signal
@@ -16,10 +17,20 @@ CASTING_STABLE_SECONDS = 60
 CASTING_STOP_SECONDS = 4
 
 
+def spotify_buffer_ms(configuration):
+    settings = configparser.ConfigParser(interpolation=None)
+    settings.read_string(configuration)
+    target = settings.getint('stream', 'buffer')
+    if not 200 <= target <= 10000:
+        raise ValueError('Spotify requires a Snapserver buffer between 200 and 10000 ms')
+    return target
+
+
 def write_configuration():
     configuration = Path('/etc/snapserver.conf').read_text()
     configuration = '\n'.join(line for line in configuration.splitlines() if not line.startswith('source ='))
     Path('/tmp/snapserver-profiles.conf').write_text(configuration + '\n')
+    return spotify_buffer_ms(configuration)
 
 
 def reap_orphans(children):
@@ -35,10 +46,11 @@ def reap_orphans(children):
 
 
 def main():
-    write_configuration()
+    buffer_ms = write_configuration()
     server = subprocess.Popen(realtime_command(['/usr/bin/snapserver', '--config', '/tmp/snapserver-profiles.conf',
                                                 '--server.datadir=/var/lib/snapserver'], SNAPSERVER_PRIORITY))
-    supervisor = subprocess.Popen(['/usr/bin/python3', '/usr/local/bin/spotify_supervisor.py'])
+    supervisor = subprocess.Popen(['/usr/bin/python3', '/usr/local/bin/spotify_supervisor.py'],
+                                  env=dict(os.environ, SYREN_SPOTIFY_BUFFER_MS=str(buffer_ms)))
     casting_enabled = os.environ.get('SYREN_CASTING') == '1'
     casting = subprocess.Popen(CASTING_COMMAND) if casting_enabled else None
     casting_started = time.monotonic()

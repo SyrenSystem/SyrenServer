@@ -22,6 +22,7 @@ public sealed class ProfilePlaybackCoordinator(
     private bool _compatibleAppSeen;
     private bool _castingAvailable;
     public event Action? Changed;
+    public event Action? ReceiverInputsChanged;
 
     public bool Enabled => store.Current.Version == 3;
     public long Generation => catalogue.Generation;
@@ -170,6 +171,7 @@ public sealed class ProfilePlaybackCoordinator(
         {
             return false;
         }
+        bool inputsChanged;
         lock (_sync)
         {
             long epoch = payload.GetProperty("bootSequence").GetInt64();
@@ -187,7 +189,14 @@ public sealed class ProfilePlaybackCoordinator(
             {
                 return false;
             }
+            inputsChanged = previous.Status.ValueKind == JsonValueKind.Undefined ||
+                previous.Status.TryGetProperty("inputs", out var previousInputs) != payload.TryGetProperty("inputs", out var inputs) ||
+                (inputs.ValueKind != JsonValueKind.Undefined && !JsonElement.DeepEquals(previousInputs, inputs));
             _receivers[speakerId] = (payload.Clone(), clock.GetTimestamp());
+        }
+        if (inputsChanged)
+        {
+            ReceiverInputsChanged?.Invoke();
         }
         Changed?.Invoke();
         return true;
