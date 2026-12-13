@@ -125,7 +125,7 @@ index 51c9165..91263be 100644
      streamreader::PcmStreamPtr pcm_stream_;                    ///< the sessions PCM stream
      boost::asio::strand<boost::asio::any_io_executor> strand_; ///< strand to sync IO on
 diff --git a/server/streamreader/pcm_stream.cpp b/server/streamreader/pcm_stream.cpp
-index c4c098e..31181dd 100644
+index c4c098e..88493e2 100644
 --- a/server/streamreader/pcm_stream.cpp
 +++ b/server/streamreader/pcm_stream.cpp
 @@ -104,9 +104,14 @@ PcmStream::~PcmStream()
@@ -145,7 +145,15 @@ index c4c098e..31181dd 100644
  }
  
  
-@@ -229,11 +234,8 @@ void PcmStream::onControlLog(std::string line)
+@@ -136,6 +141,7 @@ const SampleFormat& PcmStream::getSampleFormat() const
+ 
+ std::string PcmStream::getCodec() const
+ {
++    std::lock_guard<std::recursive_mutex> lock(mutex_);
+     return encoder_->name();
+ }
+ 
+@@ -229,11 +235,8 @@ void PcmStream::onControlLog(std::string line)
  }
  
  
@@ -158,7 +166,7 @@ index c4c098e..31181dd 100644
      auto onChunkEncoded = [me = weak_from_this()](const encoder::Encoder& encoder, const std::shared_ptr<msg::PcmChunk>& chunk, double duration)
      {
          if (auto self = me.lock())
-@@ -241,6 +243,27 @@ void PcmStream::start()
+@@ -241,6 +244,27 @@ void PcmStream::start()
      };
  
      encoder_->init(std::move(onChunkEncoded), sampleFormat_);
@@ -186,7 +194,7 @@ index c4c098e..31181dd 100644
  
      if (stream_ctrl_)
      {
-@@ -342,6 +365,14 @@ void PcmStream::chunkEncoded(const encoder::Encoder& encoder, const std::shared_
+@@ -342,6 +366,14 @@ void PcmStream::chunkEncoded(const encoder::Encoder& encoder, const std::shared_
      if (duration <= 0)
          return;
  
@@ -201,7 +209,7 @@ index c4c098e..31181dd 100644
      // absolute start timestamp is the tvEncodedChunk_
      auto microsecs = std::chrono::duration_cast<std::chrono::microseconds>(tvEncodedChunk_.time_since_epoch()).count();
      chunk->timestamp.sec = microsecs / 1000000;
-@@ -355,6 +386,8 @@ void PcmStream::chunkEncoded(const encoder::Encoder& encoder, const std::shared_
+@@ -355,6 +387,8 @@ void PcmStream::chunkEncoded(const encoder::Encoder& encoder, const std::shared_
          if (listener != nullptr)
              listener->onChunkEncoded(this, chunk, duration);
      }

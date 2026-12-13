@@ -29,6 +29,6 @@
   "nqptp_shm_interface": 11,
   "debian_ffmpeg": "7:7.1.5-0+deb13u1",
   "librespot_sliding_patch_sha256": "762ca3d26bce2e09991b13da50d7cba0ea1a615c57ddc4e4dd9ba75c4cf2d40b",
-  "snapserver_sliding_patch_sha256": "91fb595851100f45222b94b39b6495324b1dc4c2c761a726990de0f5bec49332",
+  "snapserver_sliding_patch_sha256": "051c24ce7defc0d8449fc02da666991f29aa4a5439510e122eb6a77607af6fce",
   "sliding_rs_sha256": "28dbf3d124795fa272fb59aeb2d57555f5e5b9d688398dfc1e3d5dfe90df0866"
 }
